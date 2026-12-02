@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.5 - 2026-12-02
+
+`lookup_attacker_ip` now tells a client how old the sighting is. The answer carries a `recency` object
+(`last_seen_age_hours`, `last_seen_age_days`, `active_in_last_24h` and a one-line note), and the tool's description
+says how to read the dates: addresses are shared and reassigned, so a sighting older than a day is a hint to weigh
+with other evidence, not grounds to block on its own. No tool was added, removed or renamed (29 tools).
+
 ## 0.5.4 - 2026-11-23
 
 Removed `verify_sigil`, which checked records from a retired archive. No other tool changed (29 tools).

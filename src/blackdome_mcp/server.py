@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from collections import OrderedDict
 from contextvars import ContextVar
 from typing import Any, Optional
@@ -855,6 +856,40 @@ def _in_utc(payload: Any) -> Any:
     return payload
 
 
+
+_RECENCY_NOTE = (
+    "Addresses are shared and reassigned. A sighting older than 24 hours is a hint to weigh "
+    "with other evidence, not grounds to block on its own."
+)
+
+
+def _with_recency(payload: Any, *, now: datetime | None = None) -> Any:
+    """Add how old `last_seen` is, so a client weighs recency without date arithmetic.
+
+    Nothing is added when the answer is not a lookup record or `last_seen` cannot be read:
+    the tool never invents an age.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("last_seen"), str):
+        return payload
+    try:
+        seen = datetime.fromisoformat(payload["last_seen"].replace("Z", "+00:00"))
+    except ValueError:
+        return payload
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    age = (now or datetime.now(timezone.utc)) - seen
+    hours = max(0, int(age.total_seconds() // 3600))
+    return {
+        **payload,
+        "recency": {
+            "last_seen_age_hours": hours,
+            "last_seen_age_days": hours // 24,
+            "active_in_last_24h": hours < 24,
+            "note": _RECENCY_NOTE,
+        },
+    }
+
+
 def _dump(payload: Any) -> str:
     """The JSON text of a tool answer, timestamps in UTC."""
     return json.dumps(_in_utc(payload), indent=2, default=str)
@@ -937,6 +972,15 @@ async def lookup_attacker_ip(ip: str) -> str:
     least that many, and the protocol and sensor breakdown and `total_sessions`
     describe only its newest `sampled_events` events.
 
+    Reading the dates: weigh WHEN the address was seen, not only that it was seen.
+    Addresses are shared and reassigned (carrier NAT, cloud egress pools, dynamic
+    home ranges), so the same address can attack in the morning and belong to
+    ordinary users later. `recency` gives the age of `last_seen` in hours and days
+    and says whether there was activity in the last 24 hours. Treat a sighting
+    older than a day as a hint to weigh with other evidence, never as grounds to
+    block on its own; `events_24h` and the daily `timeline` show whether the
+    activity is current and sustained.
+
     Args:
         ip: The attacker IP address to look up (e.g. "176.65.139.56")
     """
@@ -945,6 +989,7 @@ async def lookup_attacker_ip(ip: str) -> str:
         # SECURITY: mask plaintext passwords before returning — the keyless
         # lookup endpoint leaks raw credentials, the MCP tool must not.
         payload = _mask_credentials(payload)
+        payload = _with_recency(payload)
         return _dump(payload)
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:

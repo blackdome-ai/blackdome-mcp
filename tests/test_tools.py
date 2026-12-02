@@ -33,7 +33,7 @@ except ModuleNotFoundError:  # Python 3.10
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 _RELEASE_GATE_SCRIPT = _PACKAGE_ROOT / "scripts/check_release_artifact.py"
-_RELEASE_VERSION = "0.5.4"
+_RELEASE_VERSION = "0.5.5"
 _CANONICAL_SERVER_NAME = "io.github.blackdome-ai/blackdome-mcp"
 _RELEASE_TOOL_NAMES = (
     "lookup_attacker_ip",
@@ -165,7 +165,7 @@ def test_mcp_initialize_advertises_the_canonical_package_version():
 
 
 def test_release_tool_contract_has_exactly_29_source_and_documented_tools():
-    """The immutable 0.5.4 release must not gain, lose, or rename a tool."""
+    """The immutable 0.5.5 release must not gain, lose, or rename a tool."""
     assert _decorated_tool_names() == _RELEASE_TOOL_NAMES
     assert _readme_tool_names() == _README_TOOL_NAMES
     assert set(_README_TOOL_NAMES) == set(_RELEASE_TOOL_NAMES)
@@ -1419,3 +1419,31 @@ def test_catalogue_tool_descriptions_say_sample_files_are_never_returned():
         doc = " ".join((getattr(server, name).__doc__ or "").split())
         assert "never returned" in doc, name
         assert "genome_clusters" in doc, name
+
+
+@pytest.mark.asyncio
+async def test_lookup_reports_how_old_the_sighting_is():
+    """A client weighs recency without date arithmetic; an unreadable date adds nothing."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 2, 4, 0, tzinfo=timezone.utc)
+    fresh = server._with_recency({"ip": "192.0.2.7", "last_seen": "2026-12-01T12:10:34Z"}, now=now)
+    assert fresh["recency"]["last_seen_age_hours"] == 15
+    assert fresh["recency"]["last_seen_age_days"] == 0
+    assert fresh["recency"]["active_in_last_24h"] is True
+    old = server._with_recency({"ip": "192.0.2.7", "last_seen": "2026-11-09T21:50:10Z"}, now=now)
+    assert old["recency"]["last_seen_age_days"] == 22
+    assert old["recency"]["active_in_last_24h"] is False
+    assert "hint" in old["recency"]["note"]
+    # a clock a little behind the API never yields a negative age
+    assert server._with_recency({"last_seen": "2026-12-03T00:00:00Z"}, now=now)["recency"]["last_seen_age_hours"] == 0
+    for unreadable in ({"last_seen": "garbage"}, {"last_seen": None}, {"found": False}, ["x"]):
+        assert server._with_recency(unreadable, now=now) == unreadable
+
+    def handler(request):
+        return httpx.Response(200, json={"ip": "192.0.2.7", "last_seen": "2026-11-09T21:50:10Z", "credentials_attempted": []})
+
+    with mock_api(handler):
+        parsed = json.loads(await server.lookup_attacker_ip("192.0.2.7"))
+    assert parsed["recency"]["active_in_last_24h"] is False
+    assert "older than a day" in server.lookup_attacker_ip.__doc__
