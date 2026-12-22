@@ -6,7 +6,7 @@ Canonical MCP server name: `io.github.blackdome-ai/blackdome-mcp`
 
 The old registry name `io.github.blackdome-ai/blackdome` is deprecated. Use `io.github.blackdome-ai/blackdome-mcp`.
 
-Package version: `0.5.5`
+Package version: `0.5.6`
 
 Give your AI agents direct access to **read-only observed threat intelligence**. Look up attacker IPs, browse indicators of compromise (IOCs), inspect captured credentials and malware payloads, compare samples deterministically, inspect bounded evidence clusters, and retrieve authenticated ThreatDrop case and workflow status — all from Claude, Cursor, or any MCP-compatible client.
 
@@ -100,6 +100,12 @@ Add to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (per project):
   }
 }
 ```
+
+## CVE observations in IP lookup
+
+When available, `lookup_attacker_ip` includes CVE observations with a request count and
+`sensors_seen`. Clients receive the numbers 1 or 2, or the string `"3+"` for three or
+more sensors. An incomplete observation fails the lookup instead of returning partial data.
 
 ## API Key Behavior
 

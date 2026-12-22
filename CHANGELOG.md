@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6 - 2026-12-22
+
+`lookup_attacker_ip` reports CVE sensor counts as 1, 2 or "3+", including when
+reading older responses. It rejects missing or invalid counts without returning
+a partial result. The tool description now covers the network owner, ASN and type.
+The tool list remains unchanged at 29.
+
 ## 0.5.5 - 2026-12-02
 
 `lookup_attacker_ip` now tells a client how old the sighting is. The answer carries a `recency` object

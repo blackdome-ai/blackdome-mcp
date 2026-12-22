@@ -43,6 +43,19 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+def test_source_cve_context_survives_lookup_and_masking(api):
+    activity = {"sampled": False, "window_days": 30, "observations": [
+        {"cve": "CVE-2022-22965", "classification": "probe", "protocol": "https", "requests": 2, "sensors_seen": 2},
+    ]}
+    calls = api(lambda _: httpx.Response(200, json={
+        "ip": "8.8.8.8", "cve_activity": activity, "credentials_attempted": [{"password": "private-fixture"}],
+    }))
+    result = _run(server.lookup_attacker_ip("8.8.8.8"))
+    assert [call.url.path for call in calls if "/lookup/" in call.url.path] == ["/api/blackdome/lookup/8.8.8.8"]
+    assert json.loads(result)["cve_activity"] == activity
+    assert "private-fixture" not in result
+
+
 # --- explain_ioc -----------------------------------------------------------------------------------------------
 
 # The shape the live route answered for a hit on 2026-11-21 (values invented).
@@ -190,3 +203,52 @@ def test_every_time_is_utc_with_z(api):
     assert item["last_seen_str"] == "2026-11-21T09:34:25Z"
     assert item["first_seen"] == "2026-11-21T10:00:00Z"
     assert item["note"] == "not a time" and item["last_seen"] == 1795253665
+
+
+@pytest.mark.parametrize("n,shown", [(1, 1), (2, 2), (3, "3+"), (50, "3+"), ("3+", "3+")])
+def test_lookup_sensor_breadth_on_current_and_legacy_api(api, n, shown):
+    hit = {"cve": "CVE-2022-22965", "sensors_seen": n, "requests": 50}
+    api(lambda _: httpx.Response(200, json={"cve_activity": {"observations": [hit]}}))
+    result = json.loads(_run(server.lookup_attacker_ip("8.8.8.8")))
+    assert result["cve_activity"]["observations"] == [{**hit, "sensors_seen": shown}]
+
+
+@pytest.mark.parametrize("bad", [
+    {"requests": 50},
+    {"sensors_seen": 1},
+    {"requests": 50, "sensors_seen": None},
+    {"requests": 50, "sensors_seen": True},
+    {"requests": 50, "sensors_seen": 0},
+    {"requests": 50, "sensors_seen": 1.5},
+    {"requests": 50, "sensors_seen": "3"},
+    {"requests": 50, "sensors_seen": 51},
+    {"requests": 2, "sensors_seen": "3+"},
+    {"requests": True, "sensors_seen": 1},
+    {"requests": 0, "sensors_seen": 1},
+    {"requests": "50", "sensors_seen": "3+"},
+])
+def test_invalid_sensor_count_fails_entire_lookup(api, bad):
+    rows = [{"cve": "valid-row", "requests": 50, "sensors_seen": 50}, {"cve": "invalid-row", **bad}]
+    api(lambda _: httpx.Response(200, json={
+        "cve_activity": {"observations": rows}, "credentials_attempted": [{"password": "private-fixture"}],
+    }))
+    result = _run(server._call_tool_with_limit_note("lookup_attacker_ip", {"ip": "8.8.8.8"}))
+    assert getattr(result, "isError", False) is True
+    assert [item.text for item in result.content] == [
+        "The BlackDome API sent an answer that could not be read. Try again."
+    ]
+    assert "private-fixture" not in str(result) and "valid-row" not in str(result)
+
+
+@pytest.mark.parametrize("activity", [[], {}, {"observations": {}}, {"observations": [None]}])
+def test_malformed_cve_rows_are_not_an_empty_sample(api, activity):
+    api(lambda _: httpx.Response(200, json={"cve_activity": activity}))
+    result = _run(server._call_tool_with_limit_note("lookup_attacker_ip", {"ip": "8.8.8.8"}))
+    assert getattr(result, "isError", False) is True
+    assert "could not be read" in result.content[0].text
+
+
+@pytest.mark.parametrize("payload", [{}, {"cve_activity": None}, {"cve_activity": {"observations": []}}])
+def test_no_cve_observations_is_not_an_invalid_count(api, payload):
+    api(lambda _: httpx.Response(200, json=payload))
+    assert json.loads(_run(server.lookup_attacker_ip("8.8.8.8"))) == payload

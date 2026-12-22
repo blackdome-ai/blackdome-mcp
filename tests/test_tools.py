@@ -33,7 +33,7 @@ except ModuleNotFoundError:  # Python 3.10
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 _RELEASE_GATE_SCRIPT = _PACKAGE_ROOT / "scripts/check_release_artifact.py"
-_RELEASE_VERSION = "0.5.5"
+_RELEASE_VERSION = "0.5.6"
 _CANONICAL_SERVER_NAME = "io.github.blackdome-ai/blackdome-mcp"
 _RELEASE_TOOL_NAMES = (
     "lookup_attacker_ip",
@@ -165,7 +165,7 @@ def test_mcp_initialize_advertises_the_canonical_package_version():
 
 
 def test_release_tool_contract_has_exactly_29_source_and_documented_tools():
-    """The immutable 0.5.5 release must not gain, lose, or rename a tool."""
+    """The immutable 0.5.6 release must not gain, lose, or rename a tool."""
     assert _decorated_tool_names() == _RELEASE_TOOL_NAMES
     assert _readme_tool_names() == _README_TOOL_NAMES
     assert set(_README_TOOL_NAMES) == set(_RELEASE_TOOL_NAMES)
@@ -1447,3 +1447,16 @@ async def test_lookup_reports_how_old_the_sighting_is():
         parsed = json.loads(await server.lookup_attacker_ip("192.0.2.7"))
     assert parsed["recency"]["active_in_last_24h"] is False
     assert "older than a day" in server.lookup_attacker_ip.__doc__
+
+
+@pytest.mark.asyncio
+async def test_lookup_preserves_network():
+    network = {"asn": 123, "owner": "Example ISP", "type": "isp"}
+
+    def handler(request):
+        return json_response({"ip": "1.2.3.4", "total_events": 1, "network": network})
+
+    with mock_api(handler):
+        result = json.loads(await server.lookup_attacker_ip("1.2.3.4"))
+
+    assert result["network"] == network

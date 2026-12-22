@@ -965,7 +965,7 @@ async def lookup_attacker_ip(ip: str) -> str:
     session/event counts, first/last seen, protocols, a daily timeline,
     credentials attempted (passwords MASKED to '********'), MITRE ATT&CK
     techniques, the cities of the sensors that saw it, and recent events. A 404 means the
-    IP has no recorded events.
+    IP has no recorded events. The network object gives the ASN, owner and network type.
 
     For an address with more events than one read takes (the busiest attackers send
     over 100,000 a day), `total_events_is_minimum` is true: `total_events` is then at
@@ -989,6 +989,22 @@ async def lookup_attacker_ip(ip: str) -> str:
         # SECURITY: mask plaintext passwords before returning — the keyless
         # lookup endpoint leaks raw credentials, the MCP tool must not.
         payload = _mask_credentials(payload)
+        # Older API versions returned exact counts. Keep this standalone client safe on rollback.
+        activity = payload.get("cve_activity") if isinstance(payload, dict) else None
+        if activity is not None:
+            observations = activity.get("observations") if isinstance(activity, dict) else None
+            if not isinstance(observations, list):
+                raise ValueError("invalid CVE observations")
+            for hit in observations:
+                if not isinstance(hit, dict):
+                    raise ValueError("invalid CVE observation")
+                count = hit.get("sensors_seen")
+                requests = hit.get("requests")
+                minimum = 3 if count == "3+" else count
+                if type(minimum) is not int or type(requests) is not int or not 1 <= minimum <= requests:
+                    raise ValueError("invalid CVE sensor count")
+                if minimum >= 3:
+                    hit["sensors_seen"] = "3+"
         payload = _with_recency(payload)
         return _dump(payload)
     except httpx.HTTPStatusError as exc:
