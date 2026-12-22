@@ -200,6 +200,12 @@ Without an API key, the indicator export (`export_iocs`) is capped at about **30
 - **Secrets stay local.** Your API key is read from the environment and sent only to the BlackDome API over HTTPS. No data is stored by the MCP server — it proxies directly to BlackDome.
 - **Customer intelligence.** Retrieve observed evidence, deterministic comparisons, reproducible behavior assessments, case state and takedown-workflow status.
 
+## Listing on Glama
+
+[![BlackDome MCP Server on Glama](https://glama.ai/mcp/servers/blackdome-ai/blackdome-mcp/badges/score.svg)](https://glama.ai/mcp/servers/blackdome-ai/blackdome-mcp)
+
+The [Glama listing](https://glama.ai/mcp/servers/blackdome-ai/blackdome-mcp) shows the server's tools and Glama's own rating of it.
+
 ## License
 
 MIT
